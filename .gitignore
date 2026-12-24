@@ -13,3 +13,18 @@ npm-debug.log*
 *.tmp
 .tmp-check/
 Model Picture/
+
+# 密钥 / 凭据 / 本地私密配置（防御性，防止日后误提交）
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.npmrc
+.netrc
+secrets*
+credentials*
+*.bak
+*.swp
