@@ -15,9 +15,11 @@ import { analyzeFrame, drawLandmarks, GestureStabilizer, SwipeDetector } from '.
 export function boot() {
   // ---------------- 渲染器 / 场景 ----------------
   const host = document.getElementById('canvas-host')
+  const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches
+  const isMobile = window.matchMedia('(max-width: 760px)').matches || isTouch
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  // Retina 高分屏像素比上限保护，避免 2x/3x 全屏粒子渲染爆掉
-  const PR = Math.min(window.devicePixelRatio || 1, 1.75)
+  // Retina 高分屏像素比上限保护；手机 GPU 更弱，初始上限再压一档
+  const PR = Math.min(window.devicePixelRatio || 1, isMobile ? 1.4 : 1.75)
   renderer.setPixelRatio(PR)
   renderer.setSize(window.innerWidth, window.innerHeight)
   renderer.setClearColor(0x0a0710, 1)
@@ -61,6 +63,7 @@ export function boot() {
   const canvas = renderer.domElement
   canvas.addEventListener('pointerdown', (e) => {
     orbit.dragging = true; orbit.x = e.clientX; orbit.y = e.clientY; orbit.moved = 0; orbit.idle = 0
+    orbit.startX = e.clientX; orbit.startY = e.clientY; orbit.swiped = false
     canvas.setPointerCapture(e.pointerId)
   })
   canvas.addEventListener('pointermove', (e) => {
@@ -69,9 +72,19 @@ export function boot() {
       const dx = e.clientX - orbit.x, dy = e.clientY - orbit.y
       orbit.x = e.clientX; orbit.y = e.clientY
       orbit.moved += Math.abs(dx) + Math.abs(dy)
-      orbit.theta -= dx * 0.0055
-      orbit.phi = THREE.MathUtils.clamp(orbit.phi + dy * 0.0035, -0.42, 0.82)
-      updateCamera()
+      // 触屏画廊：水平滑动切图，替代桌面端的滚轮；本次拖动不再旋转视角
+      if (photos.mode === 'gallery' && e.pointerType !== 'mouse' && !orbit.swiped) {
+        const tx = e.clientX - orbit.startX, ty = e.clientY - orbit.startY
+        if (Math.abs(tx) > 42 && Math.abs(tx) > Math.abs(ty) * 1.25) {
+          switchPhoto(tx < 0 ? 1 : -1)
+          orbit.swiped = true
+        }
+      }
+      if (!(photos.mode === 'gallery' && orbit.swiped)) {
+        orbit.theta -= dx * 0.0055
+        orbit.phi = THREE.MathUtils.clamp(orbit.phi + dy * 0.0035, -0.42, 0.82)
+        updateCamera()
+      }
     }
     // 未开启摄像头时用鼠标驱动指尖金色流光
     if (!tracker || !tracker.running) setPointerFromScreen(e.clientX, e.clientY)
@@ -227,7 +240,8 @@ export function boot() {
   const edgeRight = document.querySelector('.edge-right')
   let toastTimer = 0
   let idleTimer = 0
-  let toolbarPinned = false
+  // 触屏没有「鼠标移开」语义，自动隐去会让按钮难以触达，因此默认常驻
+  let toolbarPinned = isTouch
 
   // 形态切换时的场景名提示；画廊内切图不弹文字，只由边缘微光引导
   function showToast(msg) {
@@ -252,6 +266,9 @@ export function boot() {
     if (dir > 0) photos.next(); else photos.prev()
     signalEdge(dir)
   }
+  // 手机端画廊：左右边缘微光同时是可点击的切图热区
+  edgeLeft.addEventListener('click', () => { if (document.body.classList.contains('gallery')) switchPhoto(-1) })
+  edgeRight.addEventListener('click', () => { if (document.body.classList.contains('gallery')) switchPhoto(1) })
 
   // 鼠标移开 3 秒后柔和隐去，移回时浮现
   function revealToolbar() {
@@ -270,6 +287,7 @@ export function boot() {
     if (toolbarPinned) { clearTimeout(idleTimer); toolbar.classList.remove('idle') }
     else revealToolbar()
   })
+  menuBtn.classList.toggle('pinned', toolbarPinned)
   revealToolbar()
 
   // 八音盒一键静音 / 开启

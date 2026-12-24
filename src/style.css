@@ -18,7 +18,8 @@ body {
 }
 #stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
 #canvas-host { position: absolute; inset: 0; }
-#canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+/* touch-action:none 让触屏拖拽旋转不被浏览器滚动/缩放手势抢走 */
+#canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 #canvas-host canvas:active { cursor: grabbing; }
 
 /* 屏幕之上的暖金散景，与 WebGL 背景层叠加 */
@@ -227,11 +228,51 @@ body.gallery #edge-guides { opacity: 1; }
   .chip { min-width: 52px; }
   .hint { display: none; }
 }
+/* ---------------- 手机端 / 窄屏 ---------------- */
 @media (max-width: 760px) {
-  #camera-panel { width: 130px; height: 98px; }
-  #gesture-chips { gap: .2rem; }
-  .chip { min-width: 44px; padding: .3rem .25rem; }
+  /* 动态视口高度，避开 iOS/微信内置浏览器的地址栏与底部安全区 */
+  #stage { height: 100vh; height: 100dvh; }
+  #camera-panel { width: 118px; height: 88px; }
+
+  /* 标题与角落入口在窄屏垂直错开，避免图标压住字母 */
+  #title-block { top: 4.4vh; }
+  #title-block h1 { font-size: clamp(1.05rem, 5.2vw, 1.6rem); letter-spacing: .17em; padding-left: .17em; }
+  #title-block .subtitle { font-size: .5rem; letter-spacing: .3em; margin: .2rem 0 .4rem; }
+  .title-rule { width: min(290px, 70vw); }
+  #corner-entry { top: .6vh; left: 10px; gap: .35rem; }
+  .corner-btn { width: 28px; height: 28px; font-size: .85rem; }
+  .corner-label { display: none; }
+
+  /* 工具栏改为两行：第一行为工具按钮，第二行为可横向滑动的 7 个手势 */
+  #toolbar { padding: 0 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .toolbar-inner { flex-direction: column; align-items: stretch; gap: .45rem; }
+  .tools-left { justify-content: center; gap: .4rem; }
+  .btn { padding: .42rem .7rem; font-size: .68rem; }
+
+  #gesture-chips {
+    justify-content: flex-start;
+    gap: .3rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    padding: 2px 2px 6px;
+  }
+  #gesture-chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto;
+    min-width: 46px;
+    padding: .3rem .3rem .28rem;
+    scroll-snap-align: center;
+  }
+  .chip em { font-size: 1.05rem; }
   .chip span { font-size: .55rem; }
-  .btn { padding: .45rem .7rem; font-size: .7rem; }
-  .toolbar-inner { gap: .5rem; }
+
+  /* 画廊：左右边缘变成可点击的切图热区（桌面端仍为纯视觉引导） */
+  body.gallery .edge { width: 48px; pointer-events: auto; cursor: pointer; }
+  .edge i { font-size: 1.2rem; }
+  .edge-left { padding-left: 8px; }
+  .edge-right { padding-right: 8px; }
 }
