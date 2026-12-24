@@ -360,6 +360,17 @@ export function createPhotoSystem(scene, camera) {
     get count() { return cards.length },
     get index() { return active },
     setPhotos,
+    // 预热帧：让照片卡片参与一次绘制，提前编译胶片着色器并上传纹理
+    warmup() {
+      for (const card of cards) {
+        card.visible = true
+        card.quaternion.copy(camera.quaternion)
+        applyOpacity(card, 0.001)
+      }
+    },
+    resetInitial() {
+      for (const card of cards) { applyOpacity(card, 0); card.visible = false }
+    },
     setMode(m) {
       if (mode === m) return
       mode = m
@@ -387,11 +398,14 @@ export function createPhotoSystem(scene, camera) {
       return false
     },
     update(dt, t) {
-      const k = 1 - Math.exp(-dt * 4.2)
+      // 与粒子 1.7s 重组同节奏，避免照片先到位、粒子后到位的割裂感
+      const k = 1 - Math.exp(-dt * 2.35)
       for (const card of cards) {
         const u = card.userData
-        // 始终正面朝向观众，任何旋转角度下都不露背面
+        // 始终正面朝向观众，任何旋转角度下都不露背面；进出场带轻微旋转回正
         card.quaternion.copy(camera.quaternion)
+        const emergence = 1 - THREE.MathUtils.clamp(u.opacity ?? 0, 0, 1)
+        card.quaternion.multiply(_q.setFromAxisAngle(_zAxis, emergence * (u.index % 2 ? 0.22 : -0.22)))
         const target = u.tp
         const bob = mode === 'scatter' ? Math.sin(t * 0.75 + u.bob) * 0.42 : 0
         card.position.lerp(_tmp.set(target.x, target.y + bob, target.z), k)
@@ -408,3 +422,5 @@ export function createPhotoSystem(scene, camera) {
 }
 
 const _tmp = new THREE.Vector3()
+const _q = new THREE.Quaternion()
+const _zAxis = new THREE.Vector3(0, 0, 1)

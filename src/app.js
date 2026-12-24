@@ -121,7 +121,7 @@ export function boot() {
     particles.setShape(info.shape)
     particles.uniforms.uBright.value = info.shape === SHAPE.SCATTER ? 1.3 : 1.0
     effects.setMode(info.effect)
-    decorations.setVisible(info.shape === SHAPE.TREE)
+    decorations.setTarget(info.shape === SHAPE.TREE)
     photos.setMode(info.photos)
     if (info.photos !== 'gallery') swipe.reset()
     chips.forEach(c => c.classList.toggle('active', Number(c.dataset.gesture) === id))
@@ -314,6 +314,16 @@ export function boot() {
   const startG = Number(params.get('g'))
   if (startG >= 1 && startG <= 7) setGesture(startG)
   if (params.get('demo') === '1') toggleDemo(true)
+  // 预热帧：临时全开渲染一帧（此时仍被加载遮罩完全盖住），
+  // 让所有 shader / 纹理 / 实例缓冲提前就绪，避免首次切换到某模式时的瞬时卡顿
+  effects.warmup()
+  decorations.warmup()
+  photos.warmup()
+  renderer.compile(scene, camera)
+  postfx.render()
+  photos.resetInitial()
+  decorations.resetInitial()
+  effects.resetInitial()
   const clock = new THREE.Clock()
   let firstFrame = true
 
@@ -352,5 +362,5 @@ export function boot() {
   frame()
 
   // 便于调试
-  window.__christmasTree = { setGesture, photos, effects, particles, camera, showToast, audio, adaptive, switchPhoto, renderer, scene, postfx }
+  window.__christmasTree = { setGesture, photos, effects, particles, decorations, camera, showToast, audio, adaptive, switchPhoto, renderer, scene, postfx }
 }

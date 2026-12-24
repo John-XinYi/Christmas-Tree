@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { BLOOM_LAYER, TREE_HEIGHT, TREE_RADIUS } from './constants.js'
 import { coneRadius } from './shapes.js'
+import { createFadeTrack } from './transition.js'
 
 const GOLD = new THREE.Color('#ffcf77')
 
@@ -84,7 +85,7 @@ function createRibbon(phase, dir, colorA, colorB) {
 function createOrnaments() {
   const count = 150
   const geo = new THREE.SphereGeometry(0.135, 14, 12)
-  const mat = new THREE.MeshStandardMaterial({ metalness: 1.0, roughness: 0.19, envMapIntensity: 1.5 })
+  const mat = new THREE.MeshStandardMaterial({ metalness: 1.0, roughness: 0.19, envMapIntensity: 1.5, transparent: true, opacity: 1, depthWrite: false })
   const mesh = new THREE.InstancedMesh(geo, mat, count)
   const palette = ['#ffd27a', '#ffcf6b', '#d8382c', '#ff9a35', '#1f9c74', '#f4e2ae', '#b8241c']
   const col = new THREE.Color()
@@ -177,7 +178,7 @@ function createStar(glowTex) {
   shape.closePath()
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: true, bevelSize: 0.045, bevelThickness: 0.045, bevelSegments: 2 })
   geo.center()
-  const core = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff0c4, toneMapped: false }))
+  const core = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff0c4, toneMapped: false, transparent: true, opacity: 1 }))
   core.layers.enable(BLOOM_LAYER)
   group.add(core)
 
@@ -192,11 +193,11 @@ function createStar(glowTex) {
   const ray = new THREE.Mesh(
     new THREE.PlaneGeometry(5.2, 5.2),
     new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uOpacity: { value: 1 } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader: /* glsl */`
-        varying vec2 vUv; uniform float uTime;
+        varying vec2 vUv; uniform float uTime; uniform float uOpacity;
         void main(){
           vec2 p = vUv - 0.5;
           float r = length(p);
@@ -204,7 +205,7 @@ function createStar(glowTex) {
           float rays = pow(abs(cos(a * 4.0)), 42.0);
           float fade = exp(-r * 9.0);
           float rot = 0.85 + 0.15 * sin(uTime * 1.2);
-          gl_FragColor = vec4(vec3(1.0, 0.84, 0.52), rays * fade * rot * 0.48);
+          gl_FragColor = vec4(vec3(1.0, 0.84, 0.52), rays * fade * rot * 0.48 * uOpacity);
         }
       `
     })
@@ -215,7 +216,7 @@ function createStar(glowTex) {
   const light = new THREE.PointLight(0xffd08a, 12, 22, 2)
   group.add(light)
   group.position.set(0, TREE_HEIGHT / 2 + 0.62, 0)
-  return { group, core, glow, ray }
+  return { group, core, glow, ray, light }
 }
 
 // 树底旋转的暖金星盘光纹地板
@@ -271,21 +272,49 @@ export function createDecorations(scene) {
 
   scene.add(group)
 
+  // 树饰整体作为一个「角色」进出场：淡出时轻旋上浮收缩，淡入时落回展开
+  const fade = createFadeTrack({ enter: 1.5, exit: 1.05 })
+  fade.snap(true)
+
   return {
     group,
+    get fade() { return fade.value },
+    warmup() { fade.snap(true); this.update(0, 0) },
+    resetInitial() { fade.snap(true); this.update(0, 0) },
     setPixelRatio(pr) { microlights.material.uniforms.uPixelRatio.value = pr },
-    setVisible(v) { group.visible = v },
+    // 设置目标可见状态，实际由缓动轨驱动，任意双向切换都有衔接
+    setTarget(v) { fade.set(v) },
     update(dt, t) {
+      const f = fade.update(dt)
+      group.visible = f > 0.002
+      if (!group.visible) return
+
+      // 空间进出场：退场时轻微上浮、旋转、收缩
+      group.scale.setScalar(0.93 + 0.07 * f)
+      group.position.y = (1 - f) * 0.72
+      group.rotation.y = (1 - f) * 0.28
+
+      // 各层材质统一随可见度渐隐/渐显
+      ribbon1.material.uniforms.uOpacity.value = f
+      ribbon2.material.uniforms.uOpacity.value = f
+      microlights.material.uniforms.uOpacity.value = f
+      floor.material.uniforms.uOpacity.value = f
+      star.ray.material.uniforms.uOpacity.value = f
+      star.core.material.opacity = f
+      star.glow.material.opacity = (0.52 + 0.14 * Math.sin(t * 1.8)) * f
+      star.light.intensity = 12 * f
+      ornaments.mesh.material.opacity = f
+
       ribbon1.material.uniforms.uTime.value = t
       ribbon2.material.uniforms.uTime.value = t
       microlights.material.uniforms.uTime.value = t
       floor.material.uniforms.uTime.value = t
       star.ray.material.uniforms.uTime.value = t
       star.core.rotation.z = t * 0.16
-      star.glow.material.opacity = 0.52 + 0.14 * Math.sin(t * 1.8)
       star.group.position.y = TREE_HEIGHT / 2 + 0.62 + Math.sin(t * 0.9) * 0.045
 
       const { bases, dummy, mesh } = ornaments
+      const grow = 0.40 + 0.60 * f   // 彩球随进出场收缩 / 生长
       for (let i = 0; i < bases.length; i++) {
         const b = bases[i]
         dummy.position.set(
@@ -294,7 +323,7 @@ export function createDecorations(scene) {
           b.p.z + Math.cos(t * 0.9 + b.phase) * 0.025
         )
         dummy.rotation.set(t * 0.25 + b.phase, t * 0.3, 0)
-        dummy.scale.setScalar(b.size)
+        dummy.scale.setScalar(b.size * grow)
         dummy.updateMatrix()
         mesh.setMatrixAt(i, dummy.matrix)
       }
