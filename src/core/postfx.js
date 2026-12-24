@@ -66,13 +66,22 @@ export function createPostFX(renderer, scene, camera) {
     hidden.clear()
   }
 
+  let lastW = size.x, lastH = size.y, lastPR = renderer.getPixelRatio()
+
   return {
     bloomPass,
     setSize(w, h, pr) {
-      if (pr) {
-        bloomComposer.setPixelRatio?.(pr)
-        finalComposer.setPixelRatio?.(pr)
+      const prChanged = !!pr && Math.abs(pr - lastPR) > 0.001
+      const sizeChanged = w !== lastW || h !== lastH
+      if (!prChanged && !sizeChanged) return
+      lastW = w; lastH = h
+      if (prChanged) {
+        lastPR = pr
+        bloomComposer.setPixelRatio(pr)
+        finalComposer.setPixelRatio(pr)
       }
+      // setPixelRatio 内部已按旧尺寸重建过一次，这里统一到最终尺寸；
+      // EffectComposer.setSize 会同步更新各 pass（含 UnrealBloomPass）的内部目标
       bloomComposer.setSize(w, h)
       finalComposer.setSize(w, h)
     },

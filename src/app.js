@@ -16,7 +16,8 @@ export function boot() {
   // ---------------- 渲染器 / 场景 ----------------
   const host = document.getElementById('canvas-host')
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  const PR = Math.min(window.devicePixelRatio || 1, 2)
+  // Retina 高分屏像素比上限保护，避免 2x/3x 全屏粒子渲染爆掉
+  const PR = Math.min(window.devicePixelRatio || 1, 1.75)
   renderer.setPixelRatio(PR)
   renderer.setSize(window.innerWidth, window.innerHeight)
   renderer.setClearColor(0x0a0710, 1)
@@ -109,8 +110,10 @@ export function boot() {
   let tracker = null
   const chips = [...document.querySelectorAll('.chip')]
   const modeText = document.getElementById('mode-text')
+  // 只显示场景名（如「飘雪极光流星雨」），不带「比耶 ·」这类手势前缀
+  const sceneName = (id) => (GESTURE_INFO[id]?.name.split(' · ')[1] || GESTURE_INFO[id]?.name || '')
 
-  function setGesture(id) {
+  function setGesture(id, silent = false) {
     if (!GESTURE_INFO[id]) return
     const changed = id !== activeGesture
     activeGesture = id
@@ -122,15 +125,16 @@ export function boot() {
     photos.setMode(info.photos)
     if (info.photos !== 'gallery') swipe.reset()
     chips.forEach(c => c.classList.toggle('active', Number(c.dataset.gesture) === id))
-    modeText.textContent = '✦ ' + (info.name.split(' · ')[1] || info.name)
+    modeText.textContent = '✦ ' + sceneName(id)
     document.body.classList.toggle('gallery', info.photos === 'gallery')
-    if (changed) { flashHalo(); audio.playChime() }
+    // 7 种形态（含画廊）切换时统一弹出场景名，画廊内切图仍只用边缘微光
+    if (!silent && changed) showToast(sceneName(id))
+    if (changed && !silent) { flashHalo(); audio.playChime() }
   }
 
   chips.forEach(c => c.addEventListener('click', () => {
     orbit.idle = 0
     setGesture(Number(c.dataset.gesture))
-    showToast(GESTURE_INFO[Number(c.dataset.gesture)].name)
   }))
 
   // ---------------- 键盘 / 循环演示 ----------------
@@ -147,7 +151,7 @@ export function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return
     orbit.idle = 0
-    if (/^[1-7]$/.test(e.key)) { toggleDemo(false); setGesture(Number(e.key)); showToast(GESTURE_INFO[Number(e.key)].name); return }
+    if (/^[1-7]$/.test(e.key)) { toggleDemo(false); setGesture(Number(e.key)); return }
     if (e.code === 'Space') { e.preventDefault(); toggleDemo(); return }
     if (e.key === 'ArrowRight') switchPhoto(1)
     if (e.key === 'ArrowLeft') switchPhoto(-1)
@@ -180,7 +184,7 @@ export function boot() {
     const { gesture, fingertip } = analyzeFrame(hands)
     const now = performance.now()
     const stable = stabilizer.push(gesture, now)
-    if (stable) { toggleDemo(false); setGesture(stable); showToast(GESTURE_INFO[stable].name) }
+    if (stable) { toggleDemo(false); setGesture(stable) }
     const s = swipe.push(hands, now)
     if (s && photos.mode === 'gallery') switchPhoto(s)
     if (fingertip && activeGesture === GESTURE.INDEX) {
@@ -209,7 +213,7 @@ export function boot() {
       showToast('摄像头已开启 · 请对着镜头做出手势')
     } catch (err) {
       console.error(err)
-      showToast('无法启动摄像头 / 手势模型：' + (err?.message || err), true)
+      showToast('无法启动摄像头 / 手势模型：' + (err?.message || err))
     }
   })
 
@@ -225,9 +229,8 @@ export function boot() {
   let idleTimer = 0
   let toolbarPinned = false
 
-  // 画廊中不出现文字提示条，改由边缘微光引导
-  function showToast(msg, force = false) {
-    if (!force && photos.mode === 'gallery') return
+  // 形态切换时的场景名提示；画廊内切图不弹文字，只由边缘微光引导
+  function showToast(msg) {
     toastEl.textContent = msg
     toastEl.classList.add('show')
     clearTimeout(toastTimer)
@@ -299,7 +302,6 @@ export function boot() {
     const w = window.innerWidth, h = window.innerHeight
     camera.aspect = w / h; camera.updateProjectionMatrix()
     renderer.setSize(w, h)
-    postfx.setSize(w, h, renderer.getPixelRatio())
     adaptive.onResize()
   }
   window.addEventListener('resize', resize)
@@ -330,7 +332,6 @@ export function boot() {
         demoTimer = 0
         demoIndex = demoIndex % 7 + 1
         setGesture(demoIndex)
-        showToast(`循环演示 · ${GESTURE_INFO[demoIndex].name}`)
       }
     }
 
@@ -339,8 +340,9 @@ export function boot() {
     decorations.update(dt, t)
     effects.update(dt, t)
     photos.update(dt, t)
-    postfx.render()
+    // 画质自适应必须在渲染【之前】执行：任何渲染目标重建后同帧立刻画满，避免空目标造成黑帧
     adaptive.update(rawDt)
+    postfx.render()
 
     if (firstFrame) {
       firstFrame = false
