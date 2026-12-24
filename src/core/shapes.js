@@ -238,6 +238,7 @@ export function createParticleSystem() {
       uniforms.uProgress.value = 0
     },
     setPixelRatio(pr) { uniforms.uPixelRatio.value = pr },
+    setDensity(d) { geometry.setDrawRange(0, Math.max(1, Math.floor(PARTICLE_COUNT * d))) },
     update(dt, t) {
       if (progress < 1) {
         progress = Math.min(1, progress + dt / duration)

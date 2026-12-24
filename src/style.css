@@ -71,17 +71,58 @@ body {
   text-shadow: 0 0 12px #ffb95e;
 }
 
-/* 当前模式 */
-#mode-badge {
-  position: absolute; top: 16.5vh; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: .55rem; z-index: 5;
-  padding: .42rem 1.15rem; border: 1px solid var(--glass-line); border-radius: 999px;
-  background: var(--glass); backdrop-filter: blur(14px);
-  font-size: .78rem; letter-spacing: .18em; color: #f8e3ba; white-space: nowrap;
-  box-shadow: 0 0 30px rgba(255, 170, 70, .10), inset 0 0 20px rgba(255,190,90,.05);
+/* 极简角落入口 */
+#corner-entry {
+  position: absolute; top: 3.2vh; left: 2vw; z-index: 7;
+  display: flex; align-items: center; gap: .5rem;
 }
-.mode-dot { width: 6px; height: 6px; border-radius: 50%; background: #ffce7a; box-shadow: 0 0 10px 3px rgba(255,190,90,.75); animation: pulse 2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .35; transform: scale(.7); } }
+.corner-btn {
+  width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; cursor: pointer; font-size: .92rem; line-height: 1;
+  color: rgba(248, 220, 170, .72); font-family: inherit;
+  border: 1px solid rgba(244, 208, 138, .22);
+  background: rgba(24, 17, 21, .38); backdrop-filter: blur(10px);
+  transition: all .3s ease;
+}
+.corner-btn:hover { color: #fff1d2; border-color: rgba(255, 214, 140, .7); box-shadow: 0 0 16px rgba(255, 180, 80, .3); }
+.corner-btn.muted { color: rgba(240, 210, 170, .38); text-decoration: line-through; }
+.corner-btn.pinned { border-color: rgba(255, 214, 140, .6); color: #ffdf9e; }
+.corner-label {
+  font-size: .66rem; letter-spacing: .2em; color: rgba(240, 214, 170, .42);
+  transition: opacity .6s; white-space: nowrap;
+}
+
+/* 切换形态时的画面确认光环 */
+#halo-feedback {
+  position: absolute; left: 50%; top: 50%; z-index: 6;
+  width: 10px; height: 10px; pointer-events: none; opacity: 0;
+}
+#halo-feedback span {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 1px solid rgba(255, 214, 140, .85);
+  box-shadow: 0 0 30px rgba(255, 180, 80, .55), inset 0 0 24px rgba(255, 190, 90, .28);
+}
+#halo-feedback.pulse { animation: haloFade 1.15s ease-out forwards; }
+#halo-feedback.pulse span { animation: haloRing 1.15s cubic-bezier(.15,.65,.3,1) forwards; }
+@keyframes haloFade { 0%, 65% { opacity: .9; } 100% { opacity: 0; } }
+@keyframes haloRing {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: .95; }
+  100% { transform: translate(-50%, -50%) scale(46); opacity: 0; }
+}
+
+/* 画廊切图引导：屏幕左右边缘极轻的暖金微光 */
+#edge-guides { position: absolute; inset: 0; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .8s; }
+body.gallery #edge-guides { opacity: 1; }
+.edge {
+  position: absolute; top: 12%; bottom: 16%; width: 110px;
+  display: flex; align-items: center; opacity: .28; transition: opacity .5s, box-shadow .5s;
+}
+.edge i { font-style: normal; font-family: 'Cinzel', serif; font-size: 1.5rem; color: rgba(255, 216, 150, .65); text-shadow: 0 0 14px rgba(255, 170, 70, .6); }
+.edge-left { left: 0; justify-content: flex-start; padding-left: 14px;
+  background: linear-gradient(90deg, rgba(255, 170, 70, .13), rgba(255, 170, 70, 0)); }
+.edge-right { right: 0; justify-content: flex-end; padding-right: 14px;
+  background: linear-gradient(270deg, rgba(255, 170, 70, .13), rgba(255, 170, 70, 0)); }
+.edge.flash { opacity: 1; box-shadow: inset 0 0 70px rgba(255, 180, 80, .22); }
 
 /* 摄像头预览 */
 #camera-panel {
@@ -102,24 +143,28 @@ body {
   text-shadow: 0 1px 4px #000;
 }
 
-/* 提示条 */
+/* 轻量提示条（画廊中不出现） */
 #toast {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.94);
-  z-index: 8; padding: .7rem 1.6rem; border-radius: 999px;
-  background: rgba(24, 16, 20, .78); border: 1px solid rgba(255, 190, 100, .3);
-  color: #ffe4b0; font-size: .85rem; letter-spacing: .12em;
-  box-shadow: 0 0 40px rgba(255, 170, 70, .2); pointer-events: none;
-  opacity: 0; transition: opacity .35s, transform .35s;
+  position: absolute; top: 22%; left: 50%; transform: translate(-50%, -50%) scale(.94);
+  z-index: 8; padding: .45rem 1.25rem; border-radius: 999px;
+  background: rgba(24, 16, 20, .55); border: 1px solid rgba(255, 190, 100, .18);
+  color: rgba(255, 226, 178, .9); font-size: .72rem; letter-spacing: .14em;
+  backdrop-filter: blur(8px); pointer-events: none;
+  opacity: 0; transition: opacity .5s, transform .5s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-/* 底部工具栏 */
+/* 底部工具栏 · 沉浸模式自动隐去 */
 #toolbar {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
   padding: 0 2vw 1.7vh;
   background: linear-gradient(0deg, rgba(12, 8, 12, .82), rgba(12, 8, 12, 0));
   pointer-events: none;
+  opacity: 1; transform: translateY(0);
+  transition: opacity .9s ease, transform .9s ease;
 }
+#toolbar.idle { opacity: 0; transform: translateY(18px); }
+#toolbar.idle .toolbar-inner { pointer-events: none; }
 .toolbar-inner {
   display: flex; align-items: center; justify-content: space-between; gap: 1.2rem;
   max-width: 1600px; margin: 0 auto; pointer-events: auto;

@@ -7,6 +7,8 @@ import { createDecorations } from './core/decorations.js'
 import { createPostFX } from './core/postfx.js'
 import { createEffects } from './core/effects.js'
 import { createPhotoSystem } from './core/photos.js'
+import { createAudioEngine } from './core/audio.js'
+import { createAdaptiveQuality } from './core/adaptive.js'
 import { createHandTracker } from './gestures/handTracker.js'
 import { analyzeFrame, drawLandmarks, GestureStabilizer, SwipeDetector } from './gestures/classifier.js'
 
@@ -40,6 +42,8 @@ export function boot() {
   const photos = createPhotoSystem(scene, camera)
   const postfx = createPostFX(renderer, scene, camera)
   particles.setPixelRatio(PR); decorations.setPixelRatio(PR); effects.setPixelRatio(PR)
+  const audio = createAudioEngine()
+  const adaptive = createAdaptiveQuality({ renderer, particles, decorations, effects, postfx })
 
   // ---------------- 相机轨道控制 ----------------
   const orbit = { theta: 0, phi: 0.055, radius: 27, dragging: false, x: 0, y: 0, moved: 0, idle: 0 }
@@ -75,7 +79,7 @@ export function boot() {
     if (!orbit.dragging) return
     orbit.dragging = false
     try { canvas.releasePointerCapture(e.pointerId) } catch (_) { /* noop */ }
-    if (orbit.moved < 6) photos.pick(e.clientX, e.clientY, canvas)
+    if (orbit.moved < 6) photos.pick(e.clientX, e.clientY)
   }
   canvas.addEventListener('pointerup', endDrag)
   canvas.addEventListener('pointercancel', endDrag)
@@ -95,8 +99,7 @@ export function boot() {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault()
     orbit.idle = 0
-    if (e.deltaY > 0) photos.next(); else photos.prev()
-    showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`)
+    switchPhoto(e.deltaY > 0 ? 1 : -1)
   }, { passive: false })
 
   // ---------------- 手势 / 模式 ----------------
@@ -109,6 +112,7 @@ export function boot() {
 
   function setGesture(id) {
     if (!GESTURE_INFO[id]) return
+    const changed = id !== activeGesture
     activeGesture = id
     const info = GESTURE_INFO[id]
     particles.setShape(info.shape)
@@ -118,7 +122,9 @@ export function boot() {
     photos.setMode(info.photos)
     if (info.photos !== 'gallery') swipe.reset()
     chips.forEach(c => c.classList.toggle('active', Number(c.dataset.gesture) === id))
-    modeText.textContent = info.name
+    modeText.textContent = '✦ ' + (info.name.split(' · ')[1] || info.name)
+    document.body.classList.toggle('gallery', info.photos === 'gallery')
+    if (changed) { flashHalo(); audio.playChime() }
   }
 
   chips.forEach(c => c.addEventListener('click', () => {
@@ -143,8 +149,8 @@ export function boot() {
     orbit.idle = 0
     if (/^[1-7]$/.test(e.key)) { toggleDemo(false); setGesture(Number(e.key)); showToast(GESTURE_INFO[Number(e.key)].name); return }
     if (e.code === 'Space') { e.preventDefault(); toggleDemo(); return }
-    if (e.key === 'ArrowRight') { photos.next(); showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`) }
-    if (e.key === 'ArrowLeft') { photos.prev(); showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`) }
+    if (e.key === 'ArrowRight') switchPhoto(1)
+    if (e.key === 'ArrowLeft') switchPhoto(-1)
     if (e.key.toLowerCase() === 'c') document.getElementById('camera-btn').click()
   })
 
@@ -176,10 +182,7 @@ export function boot() {
     const stable = stabilizer.push(gesture, now)
     if (stable) { toggleDemo(false); setGesture(stable); showToast(GESTURE_INFO[stable].name) }
     const s = swipe.push(hands, now)
-    if (s && photos.mode === 'gallery') {
-      if (s === 1) photos.next(); else photos.prev()
-      showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`)
-    }
+    if (s && photos.mode === 'gallery') switchPhoto(s)
     if (fingertip && activeGesture === GESTURE.INDEX) {
       // 预览画面做过水平镜像，因此 x 取反
       setPointerFromNDC(1 - fingertip.x * 2, 1 - fingertip.y * 2)
@@ -206,19 +209,75 @@ export function boot() {
       showToast('摄像头已开启 · 请对着镜头做出手势')
     } catch (err) {
       console.error(err)
-      showToast('无法启动摄像头 / 手势模型：' + (err?.message || err))
+      showToast('无法启动摄像头 / 手势模型：' + (err?.message || err), true)
     }
   })
 
-  // ---------------- HUD ----------------
+  // ---------------- 沉浸模式 UI ----------------
   const toastEl = document.getElementById('toast')
+  const toolbar = document.getElementById('toolbar')
+  const soundBtn = document.getElementById('sound-btn')
+  const menuBtn = document.getElementById('menu-btn')
+  const halo = document.getElementById('halo-feedback')
+  const edgeLeft = document.querySelector('.edge-left')
+  const edgeRight = document.querySelector('.edge-right')
   let toastTimer = 0
-  function showToast(msg) {
+  let idleTimer = 0
+  let toolbarPinned = false
+
+  // 画廊中不出现文字提示条，改由边缘微光引导
+  function showToast(msg, force = false) {
+    if (!force && photos.mode === 'gallery') return
     toastEl.textContent = msg
     toastEl.classList.add('show')
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200)
   }
+  function flashHalo() {
+    halo.classList.remove('pulse')
+    void halo.offsetWidth
+    halo.classList.add('pulse')
+  }
+  function signalEdge(dir) {
+    const el = dir > 0 ? edgeRight : edgeLeft
+    el.classList.remove('flash')
+    void el.offsetWidth
+    el.classList.add('flash')
+    setTimeout(() => el.classList.remove('flash'), 480)
+  }
+  function switchPhoto(dir) {
+    if (dir > 0) photos.next(); else photos.prev()
+    signalEdge(dir)
+  }
+
+  // 鼠标移开 3 秒后柔和隐去，移回时浮现
+  function revealToolbar() {
+    toolbar.classList.remove('idle')
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => { if (!toolbarPinned) toolbar.classList.add('idle') }, 3000)
+  }
+  window.addEventListener('pointermove', revealToolbar)
+  window.addEventListener('pointerdown', revealToolbar)
+  window.addEventListener('keydown', revealToolbar)
+  toolbar.addEventListener('pointerenter', () => { clearTimeout(idleTimer); toolbar.classList.remove('idle') })
+  toolbar.addEventListener('pointerleave', revealToolbar)
+  menuBtn.addEventListener('click', () => {
+    toolbarPinned = !toolbarPinned
+    menuBtn.classList.toggle('pinned', toolbarPinned)
+    if (toolbarPinned) { clearTimeout(idleTimer); toolbar.classList.remove('idle') }
+    else revealToolbar()
+  })
+  revealToolbar()
+
+  // 八音盒一键静音 / 开启
+  soundBtn.classList.toggle('muted', !audio.enabled)
+  soundBtn.title = audio.enabled ? '静音八音盒' : '开启八音盒'
+  soundBtn.addEventListener('click', () => {
+    const on = audio.toggle()
+    soundBtn.classList.toggle('muted', !on)
+    soundBtn.title = on ? '静音八音盒' : '开启八音盒'
+    showToast(on ? '八音盒旋律已开启 ♪' : '已静音')
+  })
 
   // CSS 上层散景光斑
   const bokeh = document.getElementById('bokeh-overlay')
@@ -240,7 +299,8 @@ export function boot() {
     const w = window.innerWidth, h = window.innerHeight
     camera.aspect = w / h; camera.updateProjectionMatrix()
     renderer.setSize(w, h)
-    postfx.setSize(w, h, PR)
+    postfx.setSize(w, h, renderer.getPixelRatio())
+    adaptive.onResize()
   }
   window.addEventListener('resize', resize)
 
@@ -257,7 +317,8 @@ export function boot() {
 
   function frame() {
     requestAnimationFrame(frame)
-    const dt = Math.min(clock.getDelta(), 0.1)
+    const rawDt = clock.getDelta()
+    const dt = Math.min(rawDt, 0.1)
     const t = clock.elapsedTime
 
     orbit.idle += dt
@@ -279,6 +340,7 @@ export function boot() {
     effects.update(dt, t)
     photos.update(dt, t)
     postfx.render()
+    adaptive.update(rawDt)
 
     if (firstFrame) {
       firstFrame = false
@@ -288,5 +350,5 @@ export function boot() {
   frame()
 
   // 便于调试
-  window.__christmasTree = { setGesture, photos, effects, particles, camera, showToast }
+  window.__christmasTree = { setGesture, photos, effects, particles, camera, showToast, audio, adaptive, switchPhoto, renderer, scene, postfx }
 }

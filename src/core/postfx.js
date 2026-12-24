@@ -69,9 +69,12 @@ export function createPostFX(renderer, scene, camera) {
   return {
     bloomPass,
     setSize(w, h, pr) {
+      if (pr) {
+        bloomComposer.setPixelRatio?.(pr)
+        finalComposer.setPixelRatio?.(pr)
+      }
       bloomComposer.setSize(w, h)
       finalComposer.setSize(w, h)
-      bloomPass.setSize(w, h)
     },
     render() {
       hideNonBloom()

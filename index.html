@@ -8,7 +8,7 @@
     <title>MERRY CHRISTMAS · 金色粒子圣诞树</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="stage">
@@ -22,14 +22,26 @@
         <div class="title-rule"></div>
       </header>
 
-      <div id="mode-badge">
-        <span class="mode-dot"></span><span id="mode-text">握拳 · 金色圣诞树</span>
-      </div>
+      <!-- 极简角落入口 -->
+      <aside id="corner-entry">
+        <button id="sound-btn" class="corner-btn" type="button" title="静音 / 开启八音盒" aria-label="静音 / 开启八音盒"><span>♪</span></button>
+        <button id="menu-btn" class="corner-btn" type="button" title="显示 / 隐藏控制栏" aria-label="显示 / 隐藏控制栏"><span>☰</span></button>
+        <span id="mode-text" class="corner-label">✦ 金色圣诞树</span>
+      </aside>
 
       <div id="camera-panel" class="hidden">
         <video id="camera-video" playsinline muted autoplay></video>
         <canvas id="landmark-canvas" width="320" height="240"></canvas>
         <div class="cam-label">HAND TRACKING</div>
+      </div>
+
+      <!-- 切换形态时的画面确认光环 -->
+      <div id="halo-feedback" aria-hidden="true"><span></span></div>
+
+      <!-- 画廊切图引导：屏幕左右边缘极轻的暖金微光 -->
+      <div id="edge-guides" aria-hidden="true">
+        <div class="edge edge-left"><i>‹</i></div>
+        <div class="edge edge-right"><i>›</i></div>
       </div>
 
       <div id="toast"></div>
