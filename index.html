@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#120d14" />
+    <meta name="description" content="3D 金色粒子圣诞树 · 实时手势交互" />
+    <title>MERRY CHRISTMAS · 金色粒子圣诞树</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="stage">
+      <div id="canvas-host"></div>
+      <div id="bokeh-overlay" aria-hidden="true"></div>
+
+      <header id="title-block">
+        <div class="title-rule"></div>
+        <h1>MERRY CHRISTMAS</h1>
+        <p class="subtitle">A Golden Particle Memory</p>
+        <div class="title-rule"></div>
+      </header>
+
+      <div id="mode-badge">
+        <span class="mode-dot"></span><span id="mode-text">握拳 · 金色圣诞树</span>
+      </div>
+
+      <div id="camera-panel" class="hidden">
+        <video id="camera-video" playsinline muted autoplay></video>
+        <canvas id="landmark-canvas" width="320" height="240"></canvas>
+        <div class="cam-label">HAND TRACKING</div>
+      </div>
+
+      <div id="toast"></div>
+
+      <footer id="toolbar">
+        <div class="toolbar-inner">
+          <div class="tools-left">
+            <button id="upload-btn" class="btn btn-primary" type="button">
+              <span class="btn-icon">✦</span> 上传照片
+            </button>
+            <input id="file-input" type="file" accept="image/*" multiple hidden />
+            <button id="camera-btn" class="btn" type="button">
+              <span class="btn-icon">◉</span> 开启摄像头
+            </button>
+            <button id="demo-btn" class="btn" type="button">
+              <span class="btn-icon">▶</span> 循环演示
+            </button>
+          </div>
+
+          <div id="gesture-chips">
+            <button class="chip active" data-gesture="1"><em>✊</em><span>握拳</span><kbd>1</kbd></button>
+            <button class="chip" data-gesture="2"><em>🖐</em><span>张掌</span><kbd>2</kbd></button>
+            <button class="chip" data-gesture="3"><em>👌</em><span>OK</span><kbd>3</kbd></button>
+            <button class="chip" data-gesture="4"><em>✌️</em><span>比耶</span><kbd>4</kbd></button>
+            <button class="chip" data-gesture="5"><em>☝️</em><span>食指</span><kbd>5</kbd></button>
+            <button class="chip" data-gesture="6"><em>🫶</em><span>比心</span><kbd>6</kbd></button>
+            <button class="chip" data-gesture="7"><em>👍</em><span>点赞</span><kbd>7</kbd></button>
+          </div>
+
+          <div class="tools-right">
+            <span class="hint">拖拽旋转 · 滚轮切图 · 空格循环</span>
+          </div>
+        </div>
+      </footer>
+
+      <div id="loading"><div class="loading-star">✦</div><p>正在点亮金色星河…</p></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

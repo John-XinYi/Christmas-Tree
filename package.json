@@ -1,0 +1,19 @@
+{
+  "name": "golden-particle-christmas-tree",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "3D 金色粒子圣诞树 · 实时手势交互网页应用",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
+  }
+}

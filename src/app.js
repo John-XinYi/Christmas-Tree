@@ -1,0 +1,292 @@
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { GESTURE, GESTURE_INFO, SHAPE, DEFAULT_PHOTOS } from './core/constants.js'
+import { createParticleSystem } from './core/shapes.js'
+import { createBackground } from './core/background.js'
+import { createDecorations } from './core/decorations.js'
+import { createPostFX } from './core/postfx.js'
+import { createEffects } from './core/effects.js'
+import { createPhotoSystem } from './core/photos.js'
+import { createHandTracker } from './gestures/handTracker.js'
+import { analyzeFrame, drawLandmarks, GestureStabilizer, SwipeDetector } from './gestures/classifier.js'
+
+export function boot() {
+  // ---------------- 渲染器 / 场景 ----------------
+  const host = document.getElementById('canvas-host')
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  const PR = Math.min(window.devicePixelRatio || 1, 2)
+  renderer.setPixelRatio(PR)
+  renderer.setSize(window.innerWidth, window.innerHeight)
+  renderer.setClearColor(0x0a0710, 1)
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.05
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  host.appendChild(renderer.domElement)
+
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300)
+
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.add(new THREE.AmbientLight(0xffe0b0, 0.55))
+  const key = new THREE.PointLight(0xffc777, 42, 60, 2); key.position.set(6, 8, 12); scene.add(key)
+  const fill = new THREE.PointLight(0xff9a4a, 22, 50, 2); fill.position.set(-8, -2, -6); scene.add(fill)
+
+  // ---------------- 各子系统 ----------------
+  const bg = createBackground(scene)
+  const particles = createParticleSystem(); scene.add(particles.points)
+  const decorations = createDecorations(scene)
+  const effects = createEffects(scene)
+  const photos = createPhotoSystem(scene, camera)
+  const postfx = createPostFX(renderer, scene, camera)
+  particles.setPixelRatio(PR); decorations.setPixelRatio(PR); effects.setPixelRatio(PR)
+
+  // ---------------- 相机轨道控制 ----------------
+  const orbit = { theta: 0, phi: 0.055, radius: 27, dragging: false, x: 0, y: 0, moved: 0, idle: 0 }
+  function updateCamera() {
+    camera.position.set(
+      orbit.radius * Math.sin(orbit.theta) * Math.cos(orbit.phi),
+      1.0 + orbit.radius * Math.sin(orbit.phi),
+      orbit.radius * Math.cos(orbit.theta) * Math.cos(orbit.phi)
+    )
+    camera.lookAt(0, 0, 0)
+  }
+  updateCamera()
+
+  const canvas = renderer.domElement
+  canvas.addEventListener('pointerdown', (e) => {
+    orbit.dragging = true; orbit.x = e.clientX; orbit.y = e.clientY; orbit.moved = 0; orbit.idle = 0
+    canvas.setPointerCapture(e.pointerId)
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    orbit.idle = 0
+    if (orbit.dragging) {
+      const dx = e.clientX - orbit.x, dy = e.clientY - orbit.y
+      orbit.x = e.clientX; orbit.y = e.clientY
+      orbit.moved += Math.abs(dx) + Math.abs(dy)
+      orbit.theta -= dx * 0.0055
+      orbit.phi = THREE.MathUtils.clamp(orbit.phi + dy * 0.0035, -0.42, 0.82)
+      updateCamera()
+    }
+    // 未开启摄像头时用鼠标驱动指尖金色流光
+    if (!tracker || !tracker.running) setPointerFromScreen(e.clientX, e.clientY)
+  })
+  const endDrag = (e) => {
+    if (!orbit.dragging) return
+    orbit.dragging = false
+    try { canvas.releasePointerCapture(e.pointerId) } catch (_) { /* noop */ }
+    if (orbit.moved < 6) photos.pick(e.clientX, e.clientY, canvas)
+  }
+  canvas.addEventListener('pointerup', endDrag)
+  canvas.addEventListener('pointercancel', endDrag)
+
+  function setPointerFromScreen(clientX, clientY) {
+    if (activeGesture !== GESTURE.INDEX) return
+    const nx = (clientX / window.innerWidth) * 2 - 1
+    const ny = -(clientY / window.innerHeight) * 2 + 1
+    setPointerFromNDC(nx, ny)
+  }
+  const _v = new THREE.Vector3()
+  function setPointerFromNDC(nx, ny) {
+    _v.set(nx, ny, 0.5).unproject(camera)
+    _v.sub(camera.position).normalize().multiplyScalar(22).add(camera.position)
+    effects.setPointerWorld(_v)
+  }
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault()
+    orbit.idle = 0
+    if (e.deltaY > 0) photos.next(); else photos.prev()
+    showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`)
+  }, { passive: false })
+
+  // ---------------- 手势 / 模式 ----------------
+  const stabilizer = new GestureStabilizer(10, 0.7, 1150)
+  const swipe = new SwipeDetector()
+  let activeGesture = 1
+  let tracker = null
+  const chips = [...document.querySelectorAll('.chip')]
+  const modeText = document.getElementById('mode-text')
+
+  function setGesture(id) {
+    if (!GESTURE_INFO[id]) return
+    activeGesture = id
+    const info = GESTURE_INFO[id]
+    particles.setShape(info.shape)
+    particles.uniforms.uBright.value = info.shape === SHAPE.SCATTER ? 1.3 : 1.0
+    effects.setMode(info.effect)
+    decorations.setVisible(info.shape === SHAPE.TREE)
+    photos.setMode(info.photos)
+    if (info.photos !== 'gallery') swipe.reset()
+    chips.forEach(c => c.classList.toggle('active', Number(c.dataset.gesture) === id))
+    modeText.textContent = info.name
+  }
+
+  chips.forEach(c => c.addEventListener('click', () => {
+    orbit.idle = 0
+    setGesture(Number(c.dataset.gesture))
+    showToast(GESTURE_INFO[Number(c.dataset.gesture)].name)
+  }))
+
+  // ---------------- 键盘 / 循环演示 ----------------
+  let demo = false, demoTimer = 0, demoIndex = 1
+  const demoBtn = document.getElementById('demo-btn')
+  function toggleDemo(force) {
+    demo = force === undefined ? !demo : force
+    demoBtn.classList.toggle('active', demo)
+    demoBtn.innerHTML = demo ? '<span class="btn-icon">⏸</span> 停止演示' : '<span class="btn-icon">▶</span> 循环演示'
+    if (demo) { demoTimer = 0; demoIndex = activeGesture; }
+  }
+  demoBtn.addEventListener('click', () => { toggleDemo(); showToast(demo ? '循环演示已开启 · 每 5.5 秒切换一种特效' : '循环演示已停止') })
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return
+    orbit.idle = 0
+    if (/^[1-7]$/.test(e.key)) { toggleDemo(false); setGesture(Number(e.key)); showToast(GESTURE_INFO[Number(e.key)].name); return }
+    if (e.code === 'Space') { e.preventDefault(); toggleDemo(); return }
+    if (e.key === 'ArrowRight') { photos.next(); showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`) }
+    if (e.key === 'ArrowLeft') { photos.prev(); showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`) }
+    if (e.key.toLowerCase() === 'c') document.getElementById('camera-btn').click()
+  })
+
+  // ---------------- 照片上传 ----------------
+  const fileInput = document.getElementById('file-input')
+  const uploadBtn = document.getElementById('upload-btn')
+  let objectUrls = []
+  uploadBtn.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', () => {
+    const files = [...(fileInput.files || [])].filter(f => f.type.startsWith('image/'))
+    if (!files.length) return
+    objectUrls.forEach(u => URL.revokeObjectURL(u))
+    objectUrls = files.map(f => URL.createObjectURL(f))
+    photos.setPhotos(objectUrls)
+    showToast(`已载入 ${objectUrls.length} 张记忆照片 ✦`)
+    fileInput.value = ''
+  })
+
+  // ---------------- 摄像头 / 手势识别 ----------------
+  const video = document.getElementById('camera-video')
+  const camCanvas = document.getElementById('landmark-canvas')
+  const camPanel = document.getElementById('camera-panel')
+  const camBtn = document.getElementById('camera-btn')
+
+  function onHands(hands) {
+    drawLandmarks(camCanvas, hands)
+    const { gesture, fingertip } = analyzeFrame(hands)
+    const now = performance.now()
+    const stable = stabilizer.push(gesture, now)
+    if (stable) { toggleDemo(false); setGesture(stable); showToast(GESTURE_INFO[stable].name) }
+    const s = swipe.push(hands, now)
+    if (s && photos.mode === 'gallery') {
+      if (s === 1) photos.next(); else photos.prev()
+      showToast(`记忆照片 ${photos.index + 1} / ${photos.count}`)
+    }
+    if (fingertip && activeGesture === GESTURE.INDEX) {
+      // 预览画面做过水平镜像，因此 x 取反
+      setPointerFromNDC(1 - fingertip.x * 2, 1 - fingertip.y * 2)
+    }
+  }
+
+  camBtn.addEventListener('click', async () => {
+    if (tracker && tracker.running) {
+      tracker.stop()
+      camPanel.classList.add('hidden')
+      camBtn.classList.remove('active')
+      camBtn.innerHTML = '<span class="btn-icon">◉</span> 开启摄像头'
+      stabilizer.reset()
+      showToast('摄像头已关闭 · 可用键盘 / 鼠标继续体验')
+      return
+    }
+    try {
+      showToast('正在启动摄像头与手势识别…')
+      if (!tracker) tracker = await createHandTracker(video, onHands)
+      await tracker.start()
+      camPanel.classList.remove('hidden')
+      camBtn.classList.add('active')
+      camBtn.innerHTML = '<span class="btn-icon">◉</span> 关闭摄像头'
+      showToast('摄像头已开启 · 请对着镜头做出手势')
+    } catch (err) {
+      console.error(err)
+      showToast('无法启动摄像头 / 手势模型：' + (err?.message || err))
+    }
+  })
+
+  // ---------------- HUD ----------------
+  const toastEl = document.getElementById('toast')
+  let toastTimer = 0
+  function showToast(msg) {
+    toastEl.textContent = msg
+    toastEl.classList.add('show')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200)
+  }
+
+  // CSS 上层散景光斑
+  const bokeh = document.getElementById('bokeh-overlay')
+  for (let i = 0; i < 22; i++) {
+    const d = document.createElement('div')
+    d.className = 'bokeh'
+    const s = 20 + Math.pow(Math.random(), 1.7) * 150
+    d.style.width = d.style.height = `${s}px`
+    d.style.left = `${Math.random() * 100}%`
+    d.style.top = `${Math.random() * 100}%`
+    d.style.opacity = `${0.12 + Math.random() * 0.4}`
+    d.style.animationDuration = `${7 + Math.random() * 12}s`
+    d.style.animationDelay = `${-Math.random() * 12}s`
+    bokeh.appendChild(d)
+  }
+
+  // ---------------- 尺寸自适应 ----------------
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight
+    camera.aspect = w / h; camera.updateProjectionMatrix()
+    renderer.setSize(w, h)
+    postfx.setSize(w, h, PR)
+  }
+  window.addEventListener('resize', resize)
+
+  // ---------------- 主循环 ----------------
+  photos.setPhotos(DEFAULT_PHOTOS)
+  setGesture(1)
+  // 便于预览/验证：?g=1..7 直接切换特效，?demo=1 自动循环演示
+  const params = new URLSearchParams(location.search)
+  const startG = Number(params.get('g'))
+  if (startG >= 1 && startG <= 7) setGesture(startG)
+  if (params.get('demo') === '1') toggleDemo(true)
+  const clock = new THREE.Clock()
+  let firstFrame = true
+
+  function frame() {
+    requestAnimationFrame(frame)
+    const dt = Math.min(clock.getDelta(), 0.1)
+    const t = clock.elapsedTime
+
+    orbit.idle += dt
+    if (!orbit.dragging && orbit.idle > 2.5) { orbit.theta += dt * 0.028; updateCamera() }
+
+    if (demo) {
+      demoTimer += dt
+      if (demoTimer > 5.5) {
+        demoTimer = 0
+        demoIndex = demoIndex % 7 + 1
+        setGesture(demoIndex)
+        showToast(`循环演示 · ${GESTURE_INFO[demoIndex].name}`)
+      }
+    }
+
+    bg.update(dt, t)
+    particles.update(dt, t)
+    decorations.update(dt, t)
+    effects.update(dt, t)
+    photos.update(dt, t)
+    postfx.render()
+
+    if (firstFrame) {
+      firstFrame = false
+      setTimeout(() => document.getElementById('loading').classList.add('done'), 450)
+    }
+  }
+  frame()
+
+  // 便于调试
+  window.__christmasTree = { setGesture, photos, effects, particles, camera, showToast }
+}

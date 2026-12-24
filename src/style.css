@@ -1,0 +1,192 @@
+:root {
+  --gold: #f4d08a;
+  --gold-bright: #ffe9b8;
+  --gold-deep: #b8873c;
+  --ink: #120d14;
+  --glass: rgba(28, 20, 24, 0.55);
+  --glass-line: rgba(244, 208, 138, 0.22);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+body {
+  background: #120d14;
+  color: #f7e9cd;
+  font-family: 'Noto Serif SC', 'Times New Roman', serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+#stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+#canvas-host { position: absolute; inset: 0; }
+#canvas-host canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+#canvas-host canvas:active { cursor: grabbing; }
+
+/* 屏幕之上的暖金散景，与 WebGL 背景层叠加 */
+#bokeh-overlay {
+  position: absolute; inset: 0; pointer-events: none;
+  mix-blend-mode: screen; opacity: .30; overflow: hidden;
+}
+.bokeh {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(circle at 40% 40%, rgba(255, 222, 160, .85), rgba(255, 178, 92, .30) 45%, rgba(255, 160, 60, 0) 72%);
+  filter: blur(6px);
+  animation: drift linear infinite alternate;
+}
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: .25; }
+  to   { transform: translate3d(28px, -38px, 0) scale(1.25); opacity: .75; }
+}
+
+/* 标题 */
+#title-block {
+  position: absolute; top: 3.2vh; left: 50%; transform: translateX(-50%);
+  text-align: center; pointer-events: none; z-index: 5;
+}
+#title-block h1 {
+  margin: .25rem 0 .1rem;
+  font-family: 'Cinzel', 'Times New Roman', serif;
+  font-weight: 600;
+  font-size: clamp(1.5rem, 3.6vw, 3.35rem);
+  letter-spacing: .30em;
+  padding-left: .30em;
+  background: linear-gradient(180deg, #fff5d6 0%, #f4d08a 42%, #c08c3e 78%, #ffe6ae 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: var(--gold);
+  filter: drop-shadow(0 0 18px rgba(255, 196, 96, .45)) drop-shadow(0 2px 2px rgba(0,0,0,.6));
+  white-space: nowrap;
+}
+#title-block .subtitle {
+  margin: .35rem 0 .6rem; font-family: 'Cinzel', serif;
+  font-size: clamp(.55rem, .95vw, .82rem); letter-spacing: .48em;
+  color: rgba(246, 219, 166, .72); padding-left: .48em;
+}
+.title-rule {
+  width: min(430px, 62vw); height: 1px; margin: 0 auto;
+  background: linear-gradient(90deg, transparent, rgba(244,208,138,.75), transparent);
+  position: relative;
+}
+.title-rule::after {
+  content: '✦'; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%); font-size: 11px; color: var(--gold-bright);
+  text-shadow: 0 0 12px #ffb95e;
+}
+
+/* 当前模式 */
+#mode-badge {
+  position: absolute; top: 16.5vh; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: .55rem; z-index: 5;
+  padding: .42rem 1.15rem; border: 1px solid var(--glass-line); border-radius: 999px;
+  background: var(--glass); backdrop-filter: blur(14px);
+  font-size: .78rem; letter-spacing: .18em; color: #f8e3ba; white-space: nowrap;
+  box-shadow: 0 0 30px rgba(255, 170, 70, .10), inset 0 0 20px rgba(255,190,90,.05);
+}
+.mode-dot { width: 6px; height: 6px; border-radius: 50%; background: #ffce7a; box-shadow: 0 0 10px 3px rgba(255,190,90,.75); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.7); } }
+
+/* 摄像头预览 */
+#camera-panel {
+  position: absolute; top: 3.5vh; right: 2vw; width: 200px; height: 150px;
+  border-radius: 12px; overflow: hidden; z-index: 6;
+  border: 1px solid var(--glass-line);
+  background: rgba(20, 14, 18, .72); backdrop-filter: blur(10px);
+  box-shadow: 0 8px 34px rgba(0,0,0,.5), 0 0 24px rgba(255,180,80,.14);
+  transition: opacity .35s, transform .35s;
+}
+#camera-panel.hidden { opacity: 0; transform: translateY(-12px) scale(.94); pointer-events: none; }
+#camera-video, #landmark-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#camera-video { transform: scaleX(-1); }
+#landmark-canvas { transform: scaleX(-1); pointer-events: none; }
+.cam-label {
+  position: absolute; left: 8px; bottom: 6px; font-family: 'Cinzel', serif;
+  font-size: 8px; letter-spacing: .22em; color: rgba(255, 226, 172, .8);
+  text-shadow: 0 1px 4px #000;
+}
+
+/* 提示条 */
+#toast {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.94);
+  z-index: 8; padding: .7rem 1.6rem; border-radius: 999px;
+  background: rgba(24, 16, 20, .78); border: 1px solid rgba(255, 190, 100, .3);
+  color: #ffe4b0; font-size: .85rem; letter-spacing: .12em;
+  box-shadow: 0 0 40px rgba(255, 170, 70, .2); pointer-events: none;
+  opacity: 0; transition: opacity .35s, transform .35s;
+}
+#toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* 底部工具栏 */
+#toolbar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
+  padding: 0 2vw 1.7vh;
+  background: linear-gradient(0deg, rgba(12, 8, 12, .82), rgba(12, 8, 12, 0));
+  pointer-events: none;
+}
+.toolbar-inner {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.2rem;
+  max-width: 1600px; margin: 0 auto; pointer-events: auto;
+}
+.tools-left, .tools-right { display: flex; align-items: center; gap: .55rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .55rem 1.0rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--glass-line); background: var(--glass);
+  color: #f6e3bd; font-family: inherit; font-size: .78rem; letter-spacing: .08em;
+  backdrop-filter: blur(12px); transition: all .22s; white-space: nowrap;
+}
+.btn:hover { border-color: rgba(255, 214, 140, .65); background: rgba(70, 47, 30, .6); transform: translateY(-2px); }
+.btn-primary {
+  background: linear-gradient(135deg, rgba(255, 213, 130, .95), rgba(198, 137, 55, .92));
+  color: #2a1a0c; border-color: rgba(255, 231, 180, .8); font-weight: 600;
+  box-shadow: 0 0 22px rgba(255, 183, 78, .35);
+}
+.btn-primary:hover { background: linear-gradient(135deg, #ffe6ae, #d6a04f); }
+.btn.active { border-color: #ffd68a; box-shadow: 0 0 20px rgba(255,190,90,.35); }
+.btn-icon { font-size: .85rem; }
+
+#gesture-chips { display: flex; align-items: center; gap: .38rem; flex-wrap: nowrap; }
+.chip {
+  display: flex; flex-direction: column; align-items: center; gap: .06rem;
+  min-width: 62px; padding: .4rem .5rem .35rem; cursor: pointer;
+  border-radius: 12px; border: 1px solid rgba(244, 208, 138, .14);
+  background: rgba(26, 18, 22, .5); backdrop-filter: blur(10px);
+  color: rgba(246, 226, 190, .7); font-family: inherit;
+  transition: all .25s; position: relative;
+}
+.chip em { font-style: normal; font-size: 1.15rem; line-height: 1.15; filter: drop-shadow(0 0 6px rgba(255,190,90,.3)); }
+.chip span { font-size: .66rem; letter-spacing: .08em; white-space: nowrap; }
+.chip kbd {
+  position: absolute; top: 3px; right: 5px; font-size: .55rem; font-family: 'Cinzel', serif;
+  color: rgba(255, 220, 160, .45);
+}
+.chip:hover { transform: translateY(-3px); border-color: rgba(255, 214, 140, .5); }
+.chip.active {
+  border-color: rgba(255, 214, 140, .8); color: #fff1d2;
+  background: linear-gradient(180deg, rgba(122, 82, 34, .65), rgba(48, 30, 20, .6));
+  box-shadow: 0 0 22px rgba(255, 180, 80, .28), inset 0 0 14px rgba(255,200,110,.1);
+}
+.hint { font-size: .7rem; letter-spacing: .1em; color: rgba(240, 216, 176, .5); white-space: nowrap; }
+
+/* 加载 */
+#loading {
+  position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 1rem;
+  background: radial-gradient(circle at 50% 45%, #2a1a20, #0d0910 70%);
+  transition: opacity .9s; color: #f3d9a4; font-size: .85rem; letter-spacing: .3em;
+}
+#loading.done { opacity: 0; pointer-events: none; }
+.loading-star { font-size: 2.6rem; color: #ffd98f; text-shadow: 0 0 40px #ffab45; animation: spin 3.5s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading p { margin: 0; }
+
+@media (max-width: 1080px) {
+  .tools-right { display: none; }
+  .chip { min-width: 52px; }
+  .hint { display: none; }
+}
+@media (max-width: 760px) {
+  #camera-panel { width: 130px; height: 98px; }
+  #gesture-chips { gap: .2rem; }
+  .chip { min-width: 44px; padding: .3rem .25rem; }
+  .chip span { font-size: .55rem; }
+  .btn { padding: .45rem .7rem; font-size: .7rem; }
+  .toolbar-inner { gap: .5rem; }
+}
